@@ -59,6 +59,7 @@ function App() {
   const [sideTab, setSideTab] = useState('flux');
   const [inspTab, setInspTab] = useState('step');
   const [drawer, setDrawer] = useState(null);
+  const [full, setFull] = useState(false); // plein écran de conception : seule la zone centrale reste visible
   const [addMenu, setAddMenu] = useState(null);
   const [pal, setPal] = useState(false);
   const [menu, setMenu] = useState(null);
@@ -202,7 +203,7 @@ function App() {
   }), []);
   const rootRef = useRef(rootId); rootRef.current = rootId;
   const eng = engRef.current;
-  const dockOn = view === 'studio' && mode === 'edit' && (bp === 'l' || bp === 'xl');
+  const dockOn = view === 'studio' && mode === 'edit' && (bp === 'l' || bp === 'xl') && !(full);
   useEffect(() => {
     if (view !== 'studio') return;
     if (mode === 'play') { const t = setTimeout(() => api.restart(), 0); return () => clearTimeout(t); }
@@ -279,15 +280,16 @@ function App() {
       const tag = (e.target.tagName || '').toLowerCase(); const typing = ['input', 'textarea', 'select'].includes(tag);
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPal((p) => !p); return; }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
-      if (e.key === 'Escape') { setAddMenu(null); setMenu(null); setPal(false); return; }
+      if (e.key === 'Escape') { if (addMenu || menu || pal) { setAddMenu(null); setMenu(null); setPal(false); } else if (drawer && fullOn) setDrawer(null); else if (fullOn) toggleFull(false); return; }
       if (typing || view !== 'studio' || mode !== 'edit') return;
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); toggleFull(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); del(sel); }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd' && sel) { e.preventDefault(); edit((d) => duplicateNode(d, sel)); }
     };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   });
 
-  const goPlay = () => { if (doc.kind === 'sub') setDocId(rootId); setMode('play'); setDual(false); setAuto(false); setDrawer(null); };
+  const goPlay = () => { if (fullOn) toggleFull(false); if (doc.kind === 'sub') setDocId(rootId); setMode('play'); setDual(false); setAuto(false); setDrawer(null); };
   const goEdit = () => { setMode('edit'); setAuto(false); };
 
   /* ---- palette commands ---- */
@@ -298,6 +300,7 @@ function App() {
     c.push({ g: 'Actions', t: 'Réorganiser le flux', ic: 'layout', run: reflow }, { g: 'Actions', t: dir === 'TB' ? 'Flux horizontal' : 'Flux vertical', ic: 'updown', run: () => setDir(dir === 'TB' ? 'LR' : 'TB') },
       { g: 'Actions', t: 'Annuler', ic: 'undo', k: MOD + 'Z', run: undo }, { g: 'Actions', t: 'App mobile (démo)', ic: 'phone', run: () => setView('mobile') }, { g: 'Actions', t: 'Studio', ic: 'flow', run: () => setView('studio') },
       { g: 'Affichage', t: theme === 'dark' ? 'Thème clair' : 'Thème sombre', ic: theme === 'dark' ? 'sun' : 'moon', run: () => setThemeS(theme === 'dark' ? 'light' : 'dark') },
+      { g: 'Affichage', t: fullOn ? 'Quitter le plein écran de conception' : 'Plein écran de conception', ic: fullOn ? 'shrink' : 'expand', k: 'F', run: () => { setView('studio'); setMode('edit'); toggleFull(!fullOn); } },
       { g: 'Affichage', t: 'Mode grand écran', ic: 'monitor', run: () => setDensity('wide') }, { g: 'Affichage', t: 'Mode compact', ic: 'layout', run: () => setDensity('compact') });
     Object.values(wfs).filter((d) => d.kind === 'main').forEach((d) => c.push({ g: 'Flux', t: d.title, s: d.status, ic: 'flow', run: () => { setView('studio'); openDoc(d.id); } }));
     Object.values(wfs).filter((d) => d.kind === 'sub').forEach((d) => c.push({ g: 'Sous-routines', t: d.title, s: 'RUN', ic: 'loop', run: () => { setView('studio'); setMode('edit'); setDocId(d.id); setSel(null); } }));
@@ -308,7 +311,16 @@ function App() {
 
   const openPar = (forkId) => { const i = forks.findIndex((f) => f.fork.id === forkId); if (i >= 0) setForkIdx(i); setDual(true); };
   const solos = solo;
-  const layoutCls = cls('app', 'bp-' + bp, drawer && 'dr-' + drawer);
+  const fullOn = full && view === 'studio' && mode === 'edit';
+  const toggleFull = (on = !full) => {
+    setFull(on); setDrawer(null); setMenu(null);
+    try {
+      if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+      if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    } catch (_) {}
+  };
+  useEffect(() => { const f = () => { if (!document.fullscreenElement) { setFull(false); setDrawer(null); } }; document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f); }, []);
+  const layoutCls = cls('app', 'bp-' + bp, drawer && 'dr-' + drawer, fullOn && 'full');
 
   return <div className={layoutCls} onClick={() => { setMenu(null); }}>
     <Markers />
@@ -325,16 +337,22 @@ function App() {
             {doc.kind === 'sub' && <div className="subbar"><button onClick={() => openDoc(rootId)}><Ic n="left" s={14} /> {root.title}</button><span>/</span><b>{doc.title}</b><em>sous-routine · paramètre {'{' + doc.param + '}'}{(() => { const u = usageOf(wfs, doc.id); return u.uses > 1 ? ` · partagée : ${u.uses} usages` : ''; })()}</em></div>}
             <div className={cls('stage-wrap', dual && hasFork && 'dual')}>
             <div className="cv-tools">
+              {fullOn && <button className="tb" onClick={() => toggleFull(false)} title="Quitter le plein écran (Échap)"><Ic n="shrink" s={15} />Quitter</button>}
+              {fullOn && <button className={cls('tb', drawer === 'left' && 'on')} onClick={() => setDrawer(drawer === 'left' ? null : 'left')} title="Afficher le plan et les blocs"><Ic n="menu" s={15} />Plan</button>}
               {!dual && <button className="tb" onClick={() => setDir(dir === 'TB' ? 'LR' : 'TB')} title="Changer le sens du flux"><Ic n="updown" s={15} />{dir === 'TB' ? 'Vertical' : 'Horizontal'}</button>}
               {!dual && <button className="tb" onClick={reflow} title="Réorganiser automatiquement"><Ic n="layout" s={15} />Réorganiser</button>}
               {!dual && doc.nodes.some((n) => n.type === 'loop') && (() => { const ids = doc.nodes.filter((n) => n.type === 'loop').map((n) => `${docId}:${n.id}`); const all = ids.every((k) => unfold[k]); return <button className={cls('tb', all && 'on')} onClick={() => setUnfold((u) => { const x = { ...u }; ids.forEach((k) => { x[k] = !all; }); return x; })} title="Afficher les étapes des sous-routines dans le flux"><Ic n="loop" s={15} />{all ? 'Replier les blocs' : 'Déplier les blocs'}</button>; })()}
               {collab.on && <button className={cls('tb', collab.show && 'on')} onClick={() => setCollab({ ...collab, show: !collab.show })} title={collab.show ? 'Masquer les commentaires sur le canvas' : 'Afficher les commentaires sur le canvas'}><Ic n="chat" s={15} />Commentaires<i>{openCm}</i></button>}
               {collab.on && sel && <button className="tb" onClick={() => { setInspTab('comments'); setDrawer('right'); }} title="Commenter l’étape sélectionnée"><Ic n="plus" s={15} />Commenter</button>}
               {hasFork && <button className={cls('tb', dual && 'on')} onClick={() => setDual(!dual)}><Ic n="columns" s={15} />Vue parallèle<i>{forks.reduce((a, f) => a + f.branches.length, 0)}</i></button>}
+              {fullOn && <button className="tb" onClick={undo} disabled={!hist.current.past.length} title={`Annuler (${MOD}Z)`}><Ic n="undo" s={15} /></button>}
+              {fullOn && <button className="tb" onClick={redo} disabled={!hist.current.future.length} title="Rétablir"><Ic n="redo" s={15} /></button>}
+              {fullOn && <button className={cls('tb', drawer === 'right' && 'on')} onClick={() => setDrawer(drawer === 'right' ? null : 'right')} title="Afficher l’inspecteur de l’étape"><Ic n="layout" s={15} />Inspecteur</button>}
+              {!fullOn && <button className="tb" onClick={() => toggleFull(true)} title="Plein écran de conception (F)"><Ic n="expand" s={15} />Plein écran</button>}
             </div>
             {dual && hasFork
               ? <ParallelView {...{ doc, info, forks, forkIdx, setForkIdx, sel, setSel, ctx, onChanges, openAdd, edit, mkEdges, say, setFocus }} />
-              : <div className="cv"><Canvas nodes={dnodes} edges={dedges} ctx={ctx} fitKey={`${docId}|${dir}|${struct}|${bp}|${mode}|${dual}|${Object.keys(unfold).filter((k) => unfold[k]).join()}`} minimap={minimap && bp !== 's'} onChanges={(c) => onChanges(c)} onNodeClick={onNode} onPaneClick={onPane} focus={focus} /></div>}
+              : <div className="cv"><Canvas nodes={dnodes} edges={dedges} ctx={ctx} fitKey={`${docId}|${dir}|${struct}|${bp}|${mode}|${dual}|${fullOn}|${Object.keys(unfold).filter((k) => unfold[k]).join()}`} minimap={minimap && bp !== 's'} onChanges={(c) => onChanges(c)} onNodeClick={onNode} onPaneClick={onPane} focus={focus} /></div>}
             </div>
           </>}
           {mode === 'play' && <PlayView {...{ eng, api, ver, dnodes, dedges, ctx, root, solo: solos, setSolo, auto, setAuto, panel, setPanel, showPanel, setShowPanel, onChanges, bp, struct, docId, dir }} />}
@@ -347,7 +365,7 @@ function App() {
           <div className="dock-b"><PlayStage e={eng} api={api} solo={false} /></div>
           <button className="dock-go" onClick={goPlay}><Ic n="play" s={14} /> Ouvrir en plein Play</button>
         </aside>}
-        {bp === 's' && drawer && <div className="scrim" onClick={() => setDrawer(null)} />}
+        {(bp === 's' || fullOn) && drawer && <div className="scrim" onClick={() => setDrawer(null)} />}
       </div>}
     {newOpen && <NewFlow close={() => setNewOpen(false)} create={createFlow} />}
     {adm === 'assign' && <AssignModal initial={admWf} mains={Object.values(wfs).filter((d) => d.kind === 'main')} close={() => setAdm(null)} onAssign={(a) => { setAssigns((x) => [...x, a]); say(`« ${wfs[a.wf].title} » assigné à ${a.members.length} personne(s)`); }} />}

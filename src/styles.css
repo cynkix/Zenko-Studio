@@ -615,3 +615,13 @@ h3.sp-t { font: 700 13px var(--f-disp); margin: 22px 0 10px; padding-top: 14px; 
 .tk.wf { cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; } .tk.wf:hover, .tk.wf:focus-visible { border-color: var(--accent); box-shadow: 0 4px 14px rgba(0,0,0,.08); outline: none; transform: translateY(-1px); }
 .kcol.review .kh i { background: var(--warn); } .kcol.draft .kh i { background: var(--mut2, #999); } .kcol.active .kh i { background: var(--ok); }
 .tk-a .btn:disabled { opacity: .45; } .tbl .tk-a { justify-content: flex-end; flex-wrap: nowrap; } .mut.sm { font-size: 12px; }
+
+/* ---------- plein écran de conception : seule la zone centrale reste visible ---------- */
+.app.full .top, .app.full .dock, .app.full .subbar { display: none; }
+.app.full .side, .app.full .insp { position: fixed; top: 0; bottom: 0; z-index: 50; width: min(380px, 92vw); flex: none; box-shadow: 0 0 40px rgba(0,0,0,.35); transition: transform .22s; }
+.app.full .side { left: 0; transform: translateX(-105%); } .app.full .insp { right: 0; transform: translateX(105%); }
+.app.full.dr-left .side, .app.full.dr-right .insp { transform: none; }
+.app.full .scrim { inset: 0; }
+.app.full .cv-tools { flex-wrap: wrap; right: 12px; }
+.app.full .stage-wrap.dual .cv-tools { right: 12px; left: auto; }
+.tb:disabled { opacity: .4; cursor: default; }
